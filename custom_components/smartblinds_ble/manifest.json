@@ -16,5 +16,5 @@
   "issue_tracker": "https://github.com/benbalter/ha-smartblinds-ble/issues",
   "loggers": ["smartblinds_ble"],
   "requirements": ["smartblinds-ble==0.2.0"],
-  "version": "0.0.1"
+  "version": "0.1.0"
 }
