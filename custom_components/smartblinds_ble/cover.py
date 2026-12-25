@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .const import CONF_AUTOMATION_SPEED, FULL_SPEED
 from .coordinator import SmartBlindsConfigEntry, SmartBlindsCoordinator
 
 
@@ -57,10 +58,23 @@ class SmartBlindsCover(CoordinatorEntity[SmartBlindsCoordinator], CoverEntity):
         return None if data is None else data.position_percent == 0
 
     async def async_set_cover_position(self, **kwargs: Any) -> None:
-        await self.coordinator.async_set_position(int(kwargs[ATTR_POSITION]))
+        await self._async_move(int(kwargs[ATTR_POSITION]))
 
     async def async_open_cover(self, **kwargs: Any) -> None:
-        await self.coordinator.async_set_position(100)
+        await self._async_move(100)
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        await self.coordinator.async_set_position(0)
+        await self._async_move(0)
+
+    async def _async_move(self, position: int) -> None:
+        """Move at full speed for a person, at the configured speed otherwise.
+
+        Home Assistant puts a user on the context of a UI or app action, and none
+        on an automation's or another integration's. Cover groups and scenes pass
+        the caller's context through.
+        """
+        if self._context is not None and self._context.user_id is not None:
+            speed = FULL_SPEED
+        else:
+            speed = self.coordinator.config_entry.options.get(CONF_AUTOMATION_SPEED, FULL_SPEED)
+        await self.coordinator.async_set_position(position, speed=speed)

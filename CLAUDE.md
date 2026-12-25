@@ -16,9 +16,10 @@ pytest -q
 
 ## Deploying
 
-- HACS serves this integration straight from `main`, and the repo has no GitHub releases. Every push to `main` ships to every user on their next HACS update.
-- That includes changing `requirements` in [manifest.json](custom_components/smartblinds_ble/manifest.json), which changes what Home Assistant installs.
-- So run the checks above, work on a branch, and push or merge to `main` only when the owner says to.
+- HACS serves the latest [GitHub release](https://github.com/benbalter/ha-smartblinds-ble/releases). Publishing one ships it to every user on their next HACS update, so do it only when the owner says to.
+- A release's `vX.Y.Z` tag has to match `version` in [manifest.json](custom_components/smartblinds_ble/manifest.json), so bump that in the pull request first. New features are minor versions.
+- Changing `requirements` in the same file changes what Home Assistant installs.
+- Run the checks above, work on a branch, and push or merge to `main` only when the owner says to.
 
 ## Public repo
 
