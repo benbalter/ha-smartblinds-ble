@@ -22,9 +22,10 @@ Local, **hub-free and cloud-free** Home Assistant control of **Tilt / SmarterHom
   battery and avoid locking the shade away from the Tilt app.
 - Handles the fact that **a shade keeps moving after the command returns**: the
   write finishes as soon as the motor accepts it, tens of seconds before it
-  arrives, so the integration schedules a single re-read to converge rather than
-  re-sending the command. A shade that never moves at all fails the action with a
-  message naming it.
+  arrives, so the integration re-reads the shade until it arrives or stops rather
+  than re-sending the command. A shade that never moves at all fails the action
+  with a message naming it.
+- Moves shades **slowly and quietly for automations**, if you want. Set each shade's automation speed (1 to 100, default 100) under Settings → Devices & services → SmartBlinds BLE → Configure. Moves you make from the dashboard or app always run at full speed. Anything without a Home Assistant user behind it counts as an automation, including a wall button or voice assistant that triggers one.
 
 ## How it works
 
@@ -52,9 +53,9 @@ These keys cannot be brute-forced (32 bytes) or recovered from packet captures, 
 
 ## Requirements
 
-- Home Assistant 2024.8+.
+- Home Assistant 2024.12+.
 - A Bluetooth adapter **or** an ESPHome Bluetooth Proxy in range of each shade. One proxy per room beats one central proxy: authentication held up at −85 dBm in testing, but that is not a level to depend on for regular polling.
-- The [`smartblinds-ble`](https://pypi.org/project/smartblinds-ble/) library, pulled automatically from PyPI by `manifest.json` (`smartblinds-ble==0.1.1`) — no manual install. If setup fails, check the HA log for a pip error from `homeassistant.util.package`.
+- The [`smartblinds-ble`](https://pypi.org/project/smartblinds-ble/) library, pulled automatically from PyPI at the version pinned in [`manifest.json`](custom_components/smartblinds_ble/manifest.json), with no manual install. If setup fails, check the HA log for a pip error from `homeassistant.util.package`.
 
 ## Development
 

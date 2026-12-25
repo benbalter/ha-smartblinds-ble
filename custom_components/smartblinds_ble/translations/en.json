@@ -26,5 +26,18 @@
       "already_configured": "This shade is already configured.",
       "no_devices_found": "No Tilt roller shades found."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Shade options",
+        "data": {
+          "automation_speed": "Automation speed"
+        },
+        "data_description": {
+          "automation_speed": "Motor speed from 1 (slowest and quietest) to 100 (full speed) for moves made by automations. Moves you make from the dashboard or app always run at full speed."
+        }
+      }
+    }
   }
 }

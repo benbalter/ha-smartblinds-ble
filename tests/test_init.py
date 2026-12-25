@@ -6,7 +6,8 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.data_entry_flow import InvalidData
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -15,7 +16,12 @@ from pytest_homeassistant_custom_component.common import (
 )
 from smartblinds_ble.tilt import PositionVerificationPending
 
-from custom_components.smartblinds_ble.const import CONF_ADDRESS, CONF_KEY, DOMAIN
+from custom_components.smartblinds_ble.const import (
+    CONF_ADDRESS,
+    CONF_AUTOMATION_SPEED,
+    CONF_KEY,
+    DOMAIN,
+)
 
 from .doubles import FakeTiltClient, make_status
 
@@ -24,12 +30,13 @@ KEY_HEX = bytes(range(32)).hex()
 _CLIENT = "custom_components.smartblinds_ble.coordinator.TiltShadeClient"
 
 
-def _entry() -> MockConfigEntry:
+def _entry(**options: int) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         unique_id=ADDRESS,
         title="Office Left",
         data={CONF_ADDRESS: ADDRESS, CONF_KEY: KEY_HEX},
+        options=options,
     )
 
 
@@ -118,3 +125,77 @@ async def test_stuck_shade_fails_the_action(hass: HomeAssistant) -> None:
 
     # Still reporting where the shade actually is, not the requested target.
     assert hass.states.get("cover.office_left").attributes["current_position"] == 20
+
+
+@pytest.mark.parametrize(
+    ("options", "by_user", "expected"),
+    [
+        ({CONF_AUTOMATION_SPEED: 30}, False, 30),
+        ({CONF_AUTOMATION_SPEED: 30}, True, 100),
+        ({}, False, 100),
+    ],
+)
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [("set_cover_position", {"position": 80}), ("open_cover", {}), ("close_cover", {})],
+)
+async def test_only_automated_moves_use_the_automation_speed(
+    hass: HomeAssistant, hass_admin_user, options, by_user, expected, service, data
+) -> None:
+    entry = _entry(**options)
+    entry.add_to_hass(hass)
+    fake = FakeTiltClient(position=50)
+    with patch(_CLIENT, return_value=fake):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        await hass.services.async_call(
+            "cover",
+            service,
+            {"entity_id": "cover.office_left", **data},
+            blocking=True,
+            context=Context(user_id=hass_admin_user.id if by_user else None),
+        )
+    assert fake.last_speed == expected
+
+
+async def test_slow_shade_is_reread_until_it_arrives(hass: HomeAssistant, freezer) -> None:
+    entry = _entry(**{CONF_AUTOMATION_SPEED: 10})
+    entry.add_to_hass(hass)
+    fake = FakeTiltClient(position=0, travel_fraction=0.2)
+    with patch(_CLIENT, return_value=fake):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        await hass.services.async_call(
+            "cover", "open_cover", {"entity_id": "cover.office_left"}, blocking=True
+        )
+        for position in (60, 100):
+            fake._position = position
+            freezer.tick(timedelta(seconds=31))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            state = hass.states.get("cover.office_left")
+            assert state.attributes["current_position"] == position
+
+        # Arrived, so the extra reads stop.
+        reads = fake.read_status_calls
+        freezer.tick(timedelta(seconds=31))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert fake.read_status_calls == reads
+
+
+async def test_options_flow_saves_a_valid_speed(hass: HomeAssistant) -> None:
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch(_CLIENT, return_value=FakeTiltClient()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        with pytest.raises(InvalidData):
+            await hass.config_entries.options.async_configure(
+                form["flow_id"], {CONF_AUTOMATION_SPEED: 0}
+            )
+        await hass.config_entries.options.async_configure(
+            form["flow_id"], {CONF_AUTOMATION_SPEED: 30}
+        )
+    assert entry.options == {CONF_AUTOMATION_SPEED: 30}

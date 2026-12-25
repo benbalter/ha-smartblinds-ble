@@ -17,11 +17,17 @@ from bleak.exc import BleakError
 from bleak_retry_connector import establish_connection
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
 
 from smartblinds_ble.tilt import AuthenticationError, TiltProtocolError, TiltShadeClient
 
-from .const import CONF_ADDRESS, CONF_KEY, DOMAIN
+from .const import CONF_ADDRESS, CONF_AUTOMATION_SPEED, CONF_KEY, DOMAIN, FULL_SPEED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +40,12 @@ class SmartBlindsConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._address: str | None = None
         self._name: str | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> SmartBlindsOptionsFlow:
+        """Return the options flow."""
+        return SmartBlindsOptionsFlow()
 
     @property
     def _label(self) -> str:
@@ -130,3 +142,26 @@ class SmartBlindsConfigFlow(ConfigFlow, domain=DOMAIN):
         except (BleakError, TiltProtocolError, TimeoutError):
             return "cannot_connect"
         return None
+
+
+class SmartBlindsOptionsFlow(OptionsFlow):
+    """Set how fast automations move the shade."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect the automation speed."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        current = self.config_entry.options.get(CONF_AUTOMATION_SPEED, FULL_SPEED)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_AUTOMATION_SPEED, default=current): vol.All(
+                        vol.Coerce(int), vol.Range(min=1, max=FULL_SPEED)
+                    )
+                }
+            ),
+        )

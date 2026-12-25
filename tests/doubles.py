@@ -44,6 +44,7 @@ class FakeTiltClient:
         # shade is still moving.
         self._travel_fraction = travel_fraction
         self.set_position_calls = 0
+        self.last_speed: int | None = None
         self.read_status_calls = 0
 
     async def read_status(self) -> ShadeStatus:
@@ -53,9 +54,10 @@ class FakeTiltClient:
         return make_status(self._position, self._battery)
 
     async def set_position_and_read_status(
-        self, position_percent: int, **_kwargs
+        self, position_percent: int, *, speed: int = 100, **_kwargs
     ) -> tuple[ShadeStatus, bool]:
         self.set_position_calls += 1
+        self.last_speed = speed
         if self._set_error is not None:
             raise self._set_error
         delta = position_percent - self._position

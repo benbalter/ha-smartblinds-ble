@@ -33,11 +33,13 @@ from smartblinds_ble.tilt import (
 from .const import (
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    FULL_SPEED,
     IDLE_POLL_INTERVALS,
     IDLE_POLLS_BEFORE_BACKOFF,
     MANUFACTURER,
     MODEL,
     POSITION_TRAVEL_TIME,
+    SLOW_SETTLE_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -124,18 +126,23 @@ class SmartBlindsCoordinator(DataUpdateCoordinator[ShadeStatus]):
             )
             self.update_interval = interval
 
-    async def async_set_position(self, position_percent: int) -> None:
+    async def async_set_position(
+        self, position_percent: int, *, speed: int = FULL_SPEED
+    ) -> None:
         """Move the shade to a target percent and converge state on the read-back."""
+        settle = {"settle_seconds": SLOW_SETTLE_SECONDS} if speed < FULL_SPEED else {}
         try:
             status, _moved = await self._make_client(
                 allow_position_writes=True
-            ).set_position_and_read_status(position_percent)
+            ).set_position_and_read_status(position_percent, speed=speed, **settle)
         except PositionVerificationPending as err:
             # The shade answered but never moved toward the target: a stuck
             # motor, an obstruction, or a rejected command. Keep the position it
             # reported and fail the action with a readable message rather than
             # letting the exception surface as a traceback in an automation.
             self.async_set_updated_data(err.status)
+            # It may only have been slow to start, so look again later.
+            self._schedule_arrival_refresh(position_percent)
             raise HomeAssistantError(
                 f"{self.device_name} did not move toward {position_percent}%"
                 f" (still reporting {err.status.position_percent}%)"
@@ -150,16 +157,25 @@ class SmartBlindsCoordinator(DataUpdateCoordinator[ShadeStatus]):
         if status.position_percent != position_percent:
             # Accepted and still travelling — the write returns long before the
             # motor arrives, so re-read once it should have finished.
-            self._schedule_arrival_refresh()
+            self._schedule_arrival_refresh(position_percent)
 
-    def _schedule_arrival_refresh(self) -> None:
-        """Re-read the shade once, after it has had time to finish travelling."""
+    def _schedule_arrival_refresh(self, target_percent: int) -> None:
+        """Re-read the shade until it reaches the target or stops moving."""
         self._cancel_arrival_refresh()
 
-        @callback
-        def _refresh(_now) -> None:
+        async def _refresh(_now) -> None:
             self._arrival_unsub = None
-            self.hass.async_create_task(self.async_request_refresh())
+            before = self.data.raw_position
+            await self.async_refresh()
+            if (
+                self.last_update_success
+                and self.data.raw_position != before
+                and self.data.position_percent != target_percent
+                # A newer move, or an unload, may have landed during the read.
+                and self._arrival_unsub is None
+                and not self._shutdown_requested
+            ):
+                self._schedule_arrival_refresh(target_percent)
 
         self._arrival_unsub = async_call_later(self.hass, POSITION_TRAVEL_TIME, _refresh)
 

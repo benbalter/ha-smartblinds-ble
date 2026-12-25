@@ -13,6 +13,10 @@ LOCAL_NAME_PREFIX = "RollerSh"
 CONF_ADDRESS = "address"
 CONF_KEY = "key"  # 32-byte pairing key as 64 hex chars (rescued from the Tilt store)
 
+# Options key: motor speed (1-100) for moves no user asked for directly.
+CONF_AUTOMATION_SPEED = "automation_speed"
+FULL_SPEED = 100
+
 MANUFACTURER = "SmarterHome / Tilt (unofficial)"
 MODEL = "Tilt Roller Shade"
 
@@ -34,6 +38,11 @@ IDLE_POLLS_BEFORE_BACKOFF = 3
 
 # How long a shade needs to finish travelling. A position write returns as soon
 # as the motor acknowledges and starts moving (tens of seconds before it
-# arrives), so one delayed re-read converges the UI instead of showing a stale
-# mid-travel position until the next 30-minute poll.
+# arrives), so a delayed re-read, repeated while the shade is still moving,
+# converges the UI instead of showing a stale mid-travel position until the next
+# 30-minute poll.
 POSITION_TRAVEL_TIME = timedelta(seconds=30)
+
+# How long to wait before checking that a slowed shade has started moving. The
+# library's 2-second default is tuned for full speed.
+SLOW_SETTLE_SECONDS = 5.0
